@@ -1,3 +1,5 @@
+import 'dart:typed_data' show Int32List, Int64List;
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'
     show
         AndroidFlutterLocalNotificationsPlugin,
@@ -37,6 +39,21 @@ class ReminderService {
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
 
+  /// Kênh thông báo kiểu báo thức. Cài đặt của một kênh (âm thanh, độ ưu tiên...) được hệ thống Android
+  /// ghi nhớ từ lần tạo đầu tiên và không đổi được bằng code, nên mỗi lần đổi cách kêu phải dùng mã kênh mới
+  /// (máy nào đã cài bản cũ sẽ không bị kênh cũ giữ nguyên hành vi cũ).
+  static const _channelId = 'shift_reminders_alarm';
+
+  /// Mã các kênh cũ cần xóa để không còn hiện trong Cài đặt thông báo của máy.
+  static const _legacyChannelIds = ['shift_reminders'];
+
+  /// Cờ FLAG_INSISTENT của Android: lặp lại âm thanh và rung cho đến khi người dùng tắt thông báo,
+  /// giống chuông báo thức (nếu không, thông báo chỉ kêu một lần, ngắn, kiểu popup).
+  static const _flagInsistent = 4;
+
+  /// Tự dừng chuông (và gỡ thông báo) sau khoảng này nếu không ai tắt.
+  static const _ringTimeoutMs = 5 * 60 * 1000;
+
   /// Các tên biểu tượng thử lần lượt: plugin báo `invalid_icon` nếu không tìm thấy tài nguyên,
   /// khi đó khởi tạo lỗi và mọi thông báo (kể cả đặt lịch) đều không chạy.
   /// Cuối cùng dùng biểu tượng ứng dụng, luôn có sẵn, để thông báo vẫn hoạt động.
@@ -52,12 +69,21 @@ class ReminderService {
           onDidReceiveBackgroundNotificationResponse: reminderBackgroundHandler,
         );
         _ready = true;
+        await _deleteLegacyChannels();
         return;
       } catch (e) {
         last = e;
       }
     }
     throw last ?? StateError('Không khởi tạo được thông báo');
+  }
+
+  Future<void> _deleteLegacyChannels() async {
+    for (final id in _legacyChannelIds) {
+      try {
+        await _android?.deleteNotificationChannel(id);
+      } catch (_) {}
+    }
   }
 
   AndroidFlutterLocalNotificationsPlugin? get _android =>
@@ -107,7 +133,7 @@ class ReminderService {
   /// [skipAction]: có nút "Tắt nhắc hôm nay" hay không (chỉ nhắc nhở đầu tiên của ngày mới có nút).
   NotificationDetails _details({bool skipAction = false}) => NotificationDetails(
         android: AndroidNotificationDetails(
-          'shift_reminders',
+          _channelId,
           tr('Nhắc giờ vào ca / ra ca'),
           channelDescription: tr('Chuông báo giờ vào ca và ra ca'),
           importance: Importance.max,
@@ -117,6 +143,9 @@ class ReminderService {
           sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
           playSound: true,
           enableVibration: true,
+          vibrationPattern: Int64List.fromList([0, 800, 500, 800, 500, 800]),
+          additionalFlags: Int32List.fromList([_flagInsistent]),
+          timeoutAfter: _ringTimeoutMs,
           visibility: NotificationVisibility.public,
           actions: [
             // Bấm là hủy các nhắc nhở còn lại của hôm nay ngay trên thông báo, không mở ứng dụng.
