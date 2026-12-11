@@ -155,4 +155,37 @@ if not (RES_SRC / "mipmap-anydpi-v26" / "ic_launcher.xml").exists():
     fail("thieu thu muc android_res (bieu tuong ung dung)")
 shutil.copytree(RES_SRC, MAIN / "res", dirs_exist_ok=True)
 
+# 7. Tắt kiểm tra lintVital khi build release. Lint của AGP đang chạy trên JDK 17 nhưng một số thư viện của nó
+# gọi API chỉ có từ JDK 21 (java.util.List.removeLast) nên văng NoSuchMethodError ở các plugin
+# (ví dụ :file_selector_android:lintVitalAnalyzeRelease) và làm hỏng cả bản build. Bước này chỉ là kiểm tra
+# chất lượng, không ảnh hưởng đến APK, nên bỏ qua cho mọi module.
+ROOT_GRADLE_KTS = APP.parent / "build.gradle.kts"
+ROOT_GRADLE = APP.parent / "build.gradle"
+if ROOT_GRADLE_KTS.exists():
+    t = ROOT_GRADLE_KTS.read_text()
+    if "asalary-nolint" not in t:
+        t += """
+// asalary-nolint: bo lintVital khi build release (lint loi tren JDK 17)
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) enabled = false
+    }
+}
+"""
+        ROOT_GRADLE_KTS.write_text(t)
+elif ROOT_GRADLE.exists():
+    t = ROOT_GRADLE.read_text()
+    if "asalary-nolint" not in t:
+        t += """
+// asalary-nolint: bo lintVital khi build release (lint loi tren JDK 17)
+subprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith('lintVital')) { task.enabled = false }
+    }
+}
+"""
+        ROOT_GRADLE.write_text(t)
+else:
+    fail("khong tim thay android/build.gradle(.kts) goc")
+
 print("Da cau hinh Android: ten ASALARY, bieu tuong chu S, van tay, thong bao, desugaring, khoa ky co dinh")
